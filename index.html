@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Contraction Timer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: one narrow column, phone-first; status on top, big tap target, stats, chart; bottom tab bar. */
+:root{
+  --bg:#f3f1f5; --surface:#ffffff; --surface-2:#ebe7ef; --ink:#1c1824; --muted:#69627a; --line:#ddd7e4;
+  --accent:#0e7c74; --accent-ink:#ffffff; --active:#d9483b; --active-soft:#fbe4e1;
+  --ok:#2c8f61; --warn:#b97405; --crit:#cc2f2f; --sos:#a3121f;
+  --ok-soft:#e1f2e9; --warn-soft:#fbefd9; --crit-soft:#fbe2e2; --info-soft:#e2f1ef;
+  --display:"Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --body:"Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono:"IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#121016; --surface:#1b1821; --surface-2:#25212d; --ink:#eeeaf3; --muted:#a39cb2; --line:#2e2a37;
+    --accent:#3cc4b6; --accent-ink:#06211e; --active:#ff7563; --active-soft:#3a1d1a;
+    --ok:#4cc48c; --warn:#f0b24a; --crit:#ff6b6b; --sos:#ff5265;
+    --ok-soft:#14291f; --warn-soft:#2e2412; --crit-soft:#341a1c; --info-soft:#122a28;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#121016; --surface:#1b1821; --surface-2:#25212d; --ink:#eeeaf3; --muted:#a39cb2; --line:#2e2a37;
+  --accent:#3cc4b6; --accent-ink:#06211e; --active:#ff7563; --active-soft:#3a1d1a;
+  --ok:#4cc48c; --warn:#f0b24a; --crit:#ff6b6b; --sos:#ff5265;
+  --ok-soft:#14291f; --warn-soft:#2e2412; --crit-soft:#341a1c; --info-soft:#122a28;
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 var(--body);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:8px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.15}
+h2{font-size:1.35rem;font-weight:700}
+h3{font-size:1.05rem;font-weight:700}
+a{color:var(--accent)}
+.wrap{max-width:540px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 96px);display:grid;gap:16px}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header.top h1{font-size:1.3rem;font-weight:700;letter-spacing:-.01em}
+.sync{font-size:.75rem;color:var(--muted);display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.dot.on{background:var(--ok)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px}
+.muted{color:var(--muted)}
+.small{font-size:.85rem}
+.view{display:none;gap:16px}
+.view.on{display:grid}
+
+/* Status banner */
+.status{border-radius:18px;padding:16px 16px 16px 20px;position:relative;overflow:hidden;background:var(--surface);border:1px solid var(--line);display:grid;gap:6px}
+.status::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--muted)}
+.status .lvl{font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.status h2{font-size:1.25rem}
+.status p{margin:0}
+.status ul{margin:4px 0 0;padding-left:18px}
+.status li{margin:2px 0}
+.status.early::before,.status.eased::before{background:var(--accent)}
+.status.early,.status.eased{background:var(--info-soft)}
+.status.closer::before{background:var(--warn)} .status.closer{background:var(--warn-soft)}
+.status.call::before{background:var(--ok)} .status.call{background:var(--ok-soft)}
+.status.urgent::before{background:var(--crit)} .status.urgent{background:var(--crit-soft)}
+.status.emergency{background:var(--sos);color:#fff;border-color:var(--sos)}
+.status.emergency::before{background:#fff}
+.status.emergency .lvl{color:#fff}
+.callrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:10px 14px;font-weight:600;display:inline-flex;align-items:center;gap:8px;text-decoration:none;color:var(--ink);min-height:44px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.danger{background:var(--crit);border-color:var(--crit);color:#fff}
+.btn.ghost{background:transparent}
+.status.emergency .btn{background:#fff;color:var(--sos);border-color:#fff}
+
+/* Timer */
+.timer{display:grid;justify-items:center;gap:14px;padding:22px 16px 18px}
+.big{width:min(68vw,240px);aspect-ratio:1;border-radius:50%;border:none;background:var(--accent);color:var(--accent-ink);display:grid;place-content:center;gap:4px;text-align:center;box-shadow:0 10px 30px -12px color-mix(in srgb,var(--accent) 70%,transparent);transition:transform .12s ease, background .2s}
+.big:active{transform:scale(.97)}
+.big .t{font:600 2.6rem/1 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.big .l{font-weight:700;font-size:1rem}
+.big .h{font-size:.8rem;opacity:.85}
+.big.running{background:var(--active);color:#fff;box-shadow:0 0 0 0 color-mix(in srgb,var(--active) 50%,transparent);animation:pulse 2.4s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--active) 45%,transparent)}100%{box-shadow:0 0 0 26px transparent}}
+@media (prefers-reduced-motion: reduce){.big.running{animation:none}.big{transition:none}}
+.since{display:flex;gap:18px;justify-content:center;flex-wrap:wrap;text-align:center}
+.since div{display:grid}
+.since b{font:600 1.15rem var(--mono);font-variant-numeric:tabular-nums}
+.since span{font-size:.75rem;color:var(--muted)}
+.rate{display:grid;gap:8px;justify-items:center;width:100%}
+.chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.chip{border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:8px 14px;font-weight:600;font-size:.9rem;min-height:40px}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;gap:2px}
+.tile .k{font-size:.75rem;color:var(--muted);font-weight:600}
+.tile .v{font:600 1.35rem var(--mono);font-variant-numeric:tabular-nums}
+.tile .s{font-size:.75rem;color:var(--muted)}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:.78rem;font-weight:700}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.pill.mute{background:var(--surface-2);color:var(--muted)}
+
+.chart h3{margin-bottom:2px}
+.chart svg{width:100%;height:auto;display:block;margin-top:6px}
+.chart text{fill:var(--muted);font:10px var(--body)}
+.legend{display:flex;gap:14px;font-size:.75rem;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.quick .btn{justify-content:center}
+
+/* Log */
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+td{padding:10px 4px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:.92rem}
+td.int{font-family:var(--body)}
+tr.gap td{font-family:var(--body);font-size:.78rem;color:var(--muted);text-align:center;background:var(--surface-2)}
+.x{border:none;background:none;color:var(--muted);font-size:1.2rem;padding:4px 8px;min-width:36px;min-height:36px}
+.strength{border:none;background:none;padding:0}
+
+/* Check */
+.check{display:grid;gap:10px}
+.toggle{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;text-align:left;width:100%}
+.toggle b{display:block}
+.toggle small{color:var(--muted);display:block;margin-top:2px}
+.switch{width:46px;height:28px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);position:relative;flex:none}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--muted);transition:left .15s}
+.toggle[aria-pressed="true"]{border-color:var(--crit)}
+.toggle[aria-pressed="true"] .switch{background:var(--crit);border-color:var(--crit)}
+.toggle[aria-pressed="true"] .switch::after{left:21px;background:#fff}
+.toggle.sos[aria-pressed="true"]{border-color:var(--sos)}
+.sevtag{font-size:.7rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.sevtag.u{color:var(--crit)} .sevtag.e{color:var(--sos)}
+
+/* Advice */
+.advice details{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:4px 14px}
+.advice summary{font-family:var(--display);font-weight:700;font-size:1.05rem;padding:12px 0;cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:10px}
+.advice summary::after{content:"+";color:var(--muted);font-weight:500}
+.advice details[open] summary::after{content:"–"}
+.advice ul,.advice ol{margin:0 0 14px;padding-left:20px}
+.advice li{margin:5px 0}
+.advice p{margin:0 0 12px;max-width:65ch}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;font-size:.9rem}
+.compare div{background:var(--surface-2);border-radius:10px;padding:10px}
+.compare b{display:block;margin-bottom:4px}
+
+/* Setup */
+.form{display:grid;gap:14px}
+.field{display:grid;gap:6px}
+.field label{font-weight:600;font-size:.9rem}
+.field .hint{font-size:.78rem;color:var(--muted)}
+.field input,.field select{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:11px 12px;min-height:46px;width:100%}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--surface-2);border-radius:12px;padding:4px;gap:4px}
+.seg button{border:none;background:transparent;border-radius:9px;padding:9px 6px;font-weight:600;font-size:.9rem;min-height:40px}
+.seg button[aria-pressed="true"]{background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+
+/* Nav */
+nav.tabs{position:fixed;left:0;right:0;bottom:0;background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px);z-index:5}
+nav.tabs .in{max-width:540px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);gap:2px}
+nav.tabs button{border:none;background:none;display:grid;justify-items:center;gap:2px;padding:6px 2px;border-radius:10px;font-size:.72rem;font-weight:600;color:var(--muted);min-height:48px;position:relative}
+nav.tabs button svg{width:22px;height:22px}
+nav.tabs button[aria-current="page"]{color:var(--accent)}
+nav.tabs .badge{position:absolute;top:4px;right:calc(50% - 18px);width:9px;height:9px;border-radius:50%;background:var(--crit);border:2px solid var(--surface)}
+
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 78px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 12px 10px 16px;border-radius:12px;display:none;align-items:center;gap:12px;z-index:9;font-size:.9rem;max-width:calc(100% - 32px)}
+.toast.on{display:flex}
+.toast button{background:none;border:none;color:var(--accent);font-weight:700;padding:6px}
+.modal{position:fixed;inset:0;background:rgba(10,8,14,.55);display:none;align-items:flex-end;justify-content:center;z-index:10;padding:16px}
+.modal.on{display:flex}
+.sheet{background:var(--surface);border-radius:20px;padding:20px;width:100%;max-width:520px;display:grid;gap:12px;max-height:85vh;overflow:auto}
+.sheet textarea{width:100%;min-height:220px;border:1px solid var(--line);border-radius:12px;padding:10px;font:13px/1.4 var(--mono);background:var(--surface-2);color:var(--ink)}
+.sheet .acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.empty{text-align:center;padding:22px 10px;display:grid;gap:10px;justify-items:center}
+.demo{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--warn-soft);border:1px dashed var(--warn);border-radius:14px;padding:10px 14px;font-size:.88rem}
+.foot{font-size:.78rem;color:var(--muted);text-align:center;max-width:60ch;margin:0 auto}
+.waters{display:grid;gap:10px}
+.waters .chips{justify-content:flex-start}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Contraction Timer</h1>
+    <div class="sync" id="sync"><span class="dot"></span><span>Saved on this device</span></div>
+  </header>
+
+  <!-- TIMER -->
+  <section class="view on" id="v-timer" aria-label="Timer">
+    <div id="demoBar"></div>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+
+    <div class="card timer">
+      <button class="big" id="bigBtn" type="button" aria-label="Start contraction">
+        <span class="l" id="bigL">Contraction started</span>
+        <span class="t" id="bigT">0:00</span>
+        <span class="h" id="bigH">Tap when it begins</span>
+      </button>
+      <div class="since">
+        <div><b id="sinceLast">–</b><span>since last one started</span></div>
+        <div><b id="lastLen">–</b><span>last one lasted</span></div>
+      </div>
+      <div class="rate" id="rate" hidden>
+        <span class="small muted">How strong was that one?</span>
+        <div class="chips" id="rateChips"></div>
+      </div>
+    </div>
+
+    <div class="tiles" id="tiles"></div>
+
+    <div class="card chart" id="chartCard"></div>
+
+    <div class="quick">
+      <button class="btn" type="button" id="qWaters">My waters broke</button>
+      <button class="btn" type="button" id="qCopy">Summary for midwife</button>
+    </div>
+  </section>
+
+  <!-- LOG -->
+  <section class="view" id="v-log" aria-label="Contraction log">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:6px">
+        <h2>Log</h2><span class="small muted" id="logCount"></span>
+      </div>
+      <p class="small muted" style="margin:0 0 8px">"Apart" is measured from the start of one contraction to the start of the next, which is how midwives count it. Tap a strength to change it.</p>
+      <div style="overflow-x:auto"><table id="logTable"></table></div>
+    </div>
+    <div class="quick">
+      <button class="btn" type="button" id="lCopy">Summary for midwife</button>
+      <button class="btn" type="button" id="lNew">Start a new session</button>
+    </div>
+  </section>
+
+  <!-- CHECK -->
+  <section class="view" id="v-check" aria-label="Symptom check">
+    <div class="card" style="display:grid;gap:4px">
+      <h2>What else is happening?</h2>
+      <p class="small muted" style="margin:0">Switch on anything that's true now. The advice on the Timer screen updates straight away. Switch it off again when it's dealt with.</p>
+    </div>
+    <div class="card waters" id="watersCard"></div>
+    <div class="check" id="checkList"></div>
+  </section>
+
+  <!-- ADVICE -->
+  <section class="view advice" id="v-advice" aria-label="Advice">
+    <div class="card" style="display:grid;gap:4px">
+      <h2>Labour guide</h2>
+      <p class="small muted" style="margin:0">Based on NHS guidance. Your own midwife's instructions come first: some units want an earlier call, for example if you've had a fast labour before or have a longer journey.</p>
+    </div>
+    <details open>
+      <summary>When to call your maternity unit</summary>
+      <ul>
+        <li>Your contractions are regular, coming every 5 minutes or more often, and lasting about 60 seconds.</li>
+        <li>You think you're in labour, or you're unsure or worried about anything.</li>
+        <li>Phone before setting off. Triage will ask some questions and tell you when to come in. Call 111 if you can't get through.</li>
+      </ul>
+    </details>
+    <details open>
+      <summary>Call your maternity unit urgently if</summary>
+      <ul>
+        <li>Your waters break (any colour). Use a pad, not a tampon, so the colour can be checked.</li>
+        <li>You have vaginal bleeding (a streaky mucus "show" is normal).</li>
+        <li>Your baby is moving less than usual, or the pattern has changed.</li>
+        <li>You're less than 37 weeks pregnant and think you might be in labour.</li>
+        <li>Any contraction lasts longer than 2 minutes, or you're having 6 or more in 10 minutes.</li>
+        <li>You have a temperature of 37.5°C or more, or feel unwell or shivery.</li>
+        <li>You have a bad headache, problems with your vision, pain just below the ribs or sudden swelling of your face, hands or feet.</li>
+        <li>You have severe pain that doesn't ease off between contractions.</li>
+      </ul>
+      <p>Don't wait until the morning. Triage lines run 24 hours a day.</p>
+    </details>
+    <details open>
+      <summary>Call 999 if</summary>
+      <ul>
+        <li>You feel a strong urge to push and think the baby is coming now.</li>
+        <li>You have heavy bleeding.</li>
+        <li>The cord comes out before the baby. Kneel forward with your bottom raised while you wait.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Early labour at home</summary>
+      <p>The early (latent) phase can take hours, sometimes days, especially with a first baby. Contractions can come and go. Most units suggest staying at home until things are regular and strong.</p>
+      <ul>
+        <li>Keep upright and moving between contractions: walking, rocking, a birth ball.</li>
+        <li>Try a warm bath or shower, or a hot water bottle on your back.</li>
+        <li>Paracetamol is fine in early labour (follow the packet dose).</li>
+        <li>Eat light snacks and keep sipping water. Wee regularly.</li>
+        <li>Rest or sleep between contractions if they allow it. Night-time labour often slows when you lie down, and that's OK.</li>
+        <li>Slow breathing: long breath out, relax your shoulders and jaw. Massage and a TENS machine help many people.</li>
+        <li>Birth partner: time the contractions, keep the house calm, keep the car fuelled and the bag by the door.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Is it real labour or Braxton Hicks?</summary>
+      <div class="compare">
+        <div><b>Braxton Hicks</b>Irregular, often short. Don't get closer together or stronger. Often ease when you rest, walk or change position. Usually felt at the front.</div>
+        <div><b>Labour contractions</b>Come in a pattern that gets longer, stronger and closer together. Don't ease with rest. Often start in the back and wrap round.</div>
+      </div>
+      <p>If you can't tell, keep timing for an hour. A pattern that's building is the giveaway. If you're under 37 weeks, call rather than wait.</p>
+    </details>
+    <details>
+      <summary>If your waters break</summary>
+      <ul>
+        <li>Call your maternity unit. Note the time, the colour and whether there's any smell.</li>
+        <li>Clear, pink or straw-coloured is normal. Green, brown, smelly or heavily bloodstained needs checking straight away: tell them you're coming in.</li>
+        <li>Most people go into labour within 24 hours. If you don't, you'll be offered induction because of the small risk of infection.</li>
+        <li>Wear a pad, not a tampon. Check your temperature and keep an eye on baby's movements.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>What triage will ask you</summary>
+      <ol>
+        <li>Your name, date of birth and hospital number (it's on your maternity notes).</li>
+        <li>How many weeks pregnant you are and whether this is your first baby.</li>
+        <li>How often the contractions come, how long they last and how strong they feel.</li>
+        <li>Whether your waters have broken, and the colour.</li>
+        <li>Any bleeding, and how your baby is moving.</li>
+        <li>How long it takes you to get to the unit.</li>
+      </ol>
+      <p>The "Summary for midwife" button copies most of this so you can read it out.</p>
+    </details>
+    <details>
+      <summary>Hospital bag check</summary>
+      <ul>
+        <li>Maternity notes and birth plan, phone and a long charging cable.</li>
+        <li>Loose nightie or big T-shirt, dressing gown, slippers, socks.</li>
+        <li>Maternity pads, big knickers, nursing bra, toiletries, lip balm, hair ties.</li>
+        <li>Snacks and drinks for you both, a bendy straw.</li>
+        <li>For baby: vests, sleepsuits, hat, nappies, muslins, blanket, and a fitted car seat for the journey home.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Sources</summary>
+      <ul>
+        <li><a href="https://www.nhs.uk/pregnancy/labour-and-birth/signs-of-labour/signs-that-labour-has-begun/" target="_blank" rel="noopener">NHS: Signs that labour has begun</a></li>
+        <li><a href="https://www.nhs.uk/best-start-in-life/pregnancy/preparing-for-labour-and-birth/signs-of-going-into-labour/" target="_blank" rel="noopener">NHS Best Start in Life: Signs of going into labour</a></li>
+        <li><a href="https://www.nhs.uk/pregnancy/labour-and-birth/premature-labour-and-birth" target="_blank" rel="noopener">NHS: Premature labour and birth</a></li>
+        <li><a href="https://www.nhs.uk/conditions/pre-eclampsia/" target="_blank" rel="noopener">NHS: Pre-eclampsia</a></li>
+      </ul>
+    </details>
+  </section>
+
+  <!-- SETUP -->
+  <section class="view" id="v-setup" aria-label="Setup">
+    <div class="card form" id="setupForm"></div>
+    <div class="card" style="display:grid;gap:10px">
+      <h3>Your data</h3>
+      <p class="small muted" style="margin:0" id="dataNote"></p>
+      <div class="callrow">
+        <button class="btn" type="button" id="sNew">Start a new session</button>
+        <button class="btn" type="button" id="sWipe">Delete everything</button>
+      </div>
+    </div>
+  </section>
+
+  <p class="foot">A timing aid, not a medical device. It can't examine you or your baby. If anything feels wrong, or you're simply unsure, call your midwife or maternity unit. Call 999 in an emergency.</p>
+</div>
+
+<nav class="tabs" aria-label="Sections"><div class="in" id="tabs"></div></nav>
+<div class="toast" id="toast" role="status"><span id="toastMsg"></span><button type="button" id="toastBtn" hidden>Undo</button></div>
+<div class="modal" id="modal"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle" id="sheet"></div></div>
+
+<script>
+(function(){
+"use strict";
+const MIN=60000, SEC=1000;
+const KEY="contraction-timer-v1";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---------- State ---------- */
+function blank(){
+  return {v:1,updatedAt:0,demo:false,active:null,list:[],
+    sym:{waters:null,bleeding:"",movement:false,fever:false,pet:false,pain:false,push:false,unwell:false,cord:false},
+    cfg:{phone:"",unit:"",weeks:"",parity:"first",travel:20,intMin:5,durSec:60}};
+}
+function normalise(o){
+  const b=blank(); if(!o||typeof o!=="object") return b;
+  const out=Object.assign(b,o);
+  out.sym=Object.assign(blank().sym,o.sym||{});
+  out.cfg=Object.assign(blank().cfg,o.cfg||{});
+  out.list=Array.isArray(o.list)?o.list.filter(c=>c&&typeof c.s==="number"&&typeof c.e==="number"&&c.e>=c.s):[];
+  out.list.sort((a,b)=>a.s-b.s);
+  return out;
+}
+let S=blank();
+try{ const raw=localStorage.getItem(KEY); if(raw) S=normalise(JSON.parse(raw)); }catch(e){}
+function saveLocal(){ try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){} }
+function commit(){ S.updatedAt=Date.now(); saveLocal(); queueWrite(); renderAll(); }
+
+/* ---------- Formatting ---------- */
+function mss(ms){ ms=Math.max(0,ms); const t=Math.floor(ms/SEC); const h=Math.floor(t/3600), m=Math.floor(t%3600/60), s=t%60;
+  return h? h+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0") : m+":"+String(s).padStart(2,"0"); }
+function apart(ms){ if(ms==null) return "–"; const t=Math.round(ms/SEC); const h=Math.floor(t/3600), m=Math.floor(t%3600/60), s=t%60;
+  if(h) return h+"h "+String(m).padStart(2,"0")+"m"; if(m) return m+"m "+String(s).padStart(2,"0")+"s"; return s+"s"; }
+function secs(ms){ return Math.round(ms/SEC)+"s"; }
+function clock(ts){ return new Date(ts).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}); }
+const median=a=>{ if(!a.length) return null; const b=a.slice().sort((x,y)=>x-y), m=b.length>>1; return b.length%2?b[m]:(b[m-1]+b[m])/2; };
+const mean=a=>a.length? a.reduce((x,y)=>x+y,0)/a.length : null;
+function cv(a){ if(a.length<2) return null; const m=mean(a); const sd=Math.sqrt(mean(a.map(x=>(x-m)*(x-m)))); return sd/m; }
+const STR=["Not rated","Mild","Moderate","Strong"];
+
+/* ---------- Analysis (pure) ---------- */
+const GAP=20*MIN; // a gap longer than this starts a new run
+function analyse(st,now){
+  const L=st.list.slice().sort((a,b)=>a.s-b.s);
+  const rows=L.map((c,i)=>({...c,d:c.e-c.s,gap:i?c.s-L[i-1].s:null}));
+  const hour=rows.filter(r=>r.s>=now-60*MIN);
+  const hourInts=hour.map(r=>r.gap).filter(g=>g!=null&&g<=GAP);
+  // current run: walk back while gaps are within GAP
+  let run=[];
+  for(let i=rows.length-1;i>=0;i--){ run.unshift(rows[i]); if(rows[i].gap==null||rows[i].gap>GAP) break; }
+  const lastStart=st.active || (rows.length? rows[rows.length-1].s : null);
+  if(lastStart && now-lastStart>GAP && !st.active) run=[];
+  const recent=run.slice(-6);
+  const ints=recent.slice(1).map(r=>r.gap);
+  const durs=recent.map(r=>r.d);
+  const res={rows,hour,
+    hourCount:hour.length, hourAvgDur:mean(hour.map(r=>r.d)), hourAvgInt:mean(hourInts),
+    medInt:median(ints), medDur:median(durs), cv:cv(ints), runLen:recent.length,
+    lastStart, level:0, key:"none", title:"", body:"", reasons:[], trend:null};
+  if(run.length>=6){ const r=run.slice(-8); const a=r.slice(1,4).map(x=>x.gap), b=r.slice(-3).map(x=>x.gap);
+    if(a.length&&b.length){ const ma=mean(a), mb=mean(b); res.trend= mb<ma*0.85?"closer": mb>ma*1.15?"further":"steady"; } }
+  res.regular = res.cv==null? null : res.cv<0.25? "Regular" : res.cv<0.45? "Fairly regular" : "Irregular";
+
+  const cfg=st.cfg, sym=st.sym, T_INT=(+cfg.intMin||5)*MIN, T_DUR=(+cfg.durSec||60)*SEC;
+  const weeks=parseFloat(cfg.weeks);
+  const preterm = !isNaN(weeks) && weeks>0 && weeks<37;
+  const urgent=[], emergency=[];
+
+  // Symptoms
+  if(sym.push) emergency.push("You feel a strong urge to push. Call 999 and ask for an ambulance.");
+  if(sym.cord) emergency.push("The cord is showing. Call 999, then kneel forward with your bottom raised.");
+  if(sym.bleeding==="heavy") emergency.push("Heavy bleeding. Call 999.");
+  if(sym.bleeding==="light") urgent.push("Vaginal bleeding (more than a streaky show).");
+  if(sym.movement) urgent.push("Baby is moving less than usual.");
+  if(sym.waters){ const c=sym.waters.colour;
+    if(["green","brown","blood","smell"].includes(c)) urgent.push("Waters are "+({green:"green",brown:"brown",blood:"heavily bloodstained",smell:"smelly"})[c]+". Tell them you're coming in now.");
+    else urgent.push("Your waters have broken"+(sym.waters.t?" ("+apart(now-sym.waters.t)+" ago)":"")+".");
+  }
+  if(sym.fever) urgent.push("Temperature of 37.5°C or more, or feeling feverish.");
+  if(sym.pet) urgent.push("Headache, vision changes, pain below the ribs or sudden swelling (possible pre-eclampsia).");
+  if(sym.pain) urgent.push("Severe pain that doesn't ease between contractions.");
+  if(sym.unwell) urgent.push("You feel unwell.");
+
+  // Timing red flags
+  const longOnes=rows.filter(r=>r.s>=now-60*MIN && r.d>2*MIN);
+  if(longOnes.length) urgent.push("A contraction lasted over 2 minutes ("+mss(longOnes[longOnes.length-1].d)+" at "+clock(longOnes[longOnes.length-1].s)+").");
+  if(st.active && now-st.active>2*MIN) urgent.push("This contraction has lasted over 2 minutes. If it's still going, call now.");
+  const starts=rows.map(r=>r.s).concat(st.active?[st.active]:[]).filter(s=>s>=now-40*MIN);
+  let maxIn10=0; for(let i=0;i<starts.length;i++){ let n=0; for(let j=i;j<starts.length&&starts[j]-starts[i]<10*MIN;j++) n++; maxIn10=Math.max(maxIn10,n); }
+  if(maxIn10>=6) urgent.push(maxIn10+" contractions within 10 minutes.");
+  if(preterm && (res.hourCount>=2 || st.active)) urgent.push("You're "+weeks+" weeks. Any regular tightenings before 37 weeks need checking.");
+
+  if(emergency.length){ Object.assign(res,{level:5,key:"emergency",title:"Call 999 now",
+    body:"Ask for an ambulance and say you're in labour. Unlock the door and stay on the line.",reasons:emergency.concat(urgent)}); return res; }
+  if(urgent.length){ Object.assign(res,{level:4,key:"urgent",title:"Call your maternity unit now",
+    body:"Don't wait for a contraction pattern. Call now, even in the middle of the night. Call 111 if you can't get through.",reasons:urgent}); return res; }
+
+  // Pattern
+  const n=rows.length;
+  if(!n && !st.active){ Object.assign(res,{level:0,key:"none",title:"Ready when you are",
+    body:"Tap the big button when a contraction starts, and again when it ends. After a few, you'll see the pattern and advice here."}); return res; }
+  if(!st.active && lastStart && now-lastStart>GAP){ Object.assign(res,{level:1,key:"eased",title:"Contractions have eased off",
+    body:"Nothing for "+apart(now-lastStart)+". That's common in early labour. Rest, eat and drink, and start timing again when they come back."}); return res; }
+  if(res.runLen<3){ Object.assign(res,{level:1,key:"early",title:"Keep timing",
+    body:"You need at least 3 contractions to see a pattern. Rest between them and keep timing."}); return res; }
+
+  const mi=res.medInt, md=res.medDur, reg=res.cv!=null&&res.cv<0.45;
+  const meetsInt=mi!=null&&mi<=T_INT, meetsDur=md!=null&&md>=T_DUR;
+  const desc="Contractions are about "+apart(mi)+" apart, lasting about "+secs(md)+".";
+  const earlier=[];
+  if(cfg.parity==="second") earlier.push("You've had a baby before, and labour can move faster.");
+  if(+cfg.travel>=30) earlier.push("Your journey to the unit is about "+cfg.travel+" minutes.");
+
+  if(res.runLen>=4 && meetsInt && meetsDur && reg){
+    Object.assign(res,{level:3,key:"call",title:"Time to call your maternity unit",
+      body:desc+" That matches the NHS guide for calling. Phone before you set off. They'll tell you when to come in.",reasons:[]}); return res; }
+  const near = mi!=null && mi<=T_INT+3*MIN && md!=null && md>=Math.min(45*SEC,T_DUR) && reg;
+  if(near || (meetsInt&&reg) || (meetsInt&&meetsDur)){
+    if(earlier.length){ Object.assign(res,{level:3,key:"call",title:"Call your maternity unit soon",
+      body:desc+" You're close to the usual threshold, so it's worth calling now rather than waiting.",reasons:earlier}); return res; }
+    const need=[]; if(!meetsInt) need.push("every "+cfg.intMin+" minutes or closer"); if(!meetsDur) need.push("lasting "+cfg.durSec+" seconds or more"); if(!reg) need.push("in a regular pattern");
+    Object.assign(res,{level:2,key:"closer",title:"Getting closer",
+      body:desc+" Get your bag by the door. Call when they're "+(need.length?need.join(" and "):"like this for a few more")+", or sooner if you're unsure.",reasons:[]}); return res; }
+  const why=[];
+  if(md!=null&&md<30*SEC) why.push("short");
+  if(!reg) why.push("irregular");
+  if(mi!=null&&mi>10*MIN) why.push("more than 10 minutes apart");
+  const bh = (md!=null&&md<30*SEC) || (res.cv!=null&&res.cv>0.6);
+  Object.assign(res,{level:1,key:"early",title:"Early labour pattern",
+    body:desc+(why.length?" They're "+why.join(" and ")+".":"")+" In early labour the NHS usually suggests staying at home: rest, eat, drink and keep timing."+(bh?" If they fade when you rest or change position, they may be Braxton Hicks.":""),
+    reasons:[]});
+  return res;
+}
+window.__analyse=analyse; // exposed for testing
+
+/* ---------- Rendering ---------- */
+const LEVEL_LABEL={none:"Getting started",early:"Early labour",eased:"Quiet spell",closer:"Get ready",call:"Call",urgent:"Urgent",emergency:"Emergency"};
+let A=analyse(S,Date.now());
+let lastRated=null;
+
+function phoneHTML(){
+  const p=(S.cfg.phone||"").trim();
+  if(!p) return '<button class="btn" type="button" data-go="setup">Add your triage number</button>';
+  const tel=p.replace(/[^\d+]/g,"");
+  return '<a class="btn primary" href="tel:'+esc(tel)+'">Call '+esc(S.cfg.unit||"triage")+': '+esc(p)+'</a>';
+}
+function renderStatus(){
+  const el=$("status"); el.className="status "+A.key;
+  let h='<span class="lvl">'+LEVEL_LABEL[A.key]+'</span><h2>'+esc(A.title)+'</h2><p>'+esc(A.body)+'</p>';
+  if(A.reasons.length) h+='<ul>'+A.reasons.map(r=>'<li>'+esc(r)+'</li>').join("")+'</ul>';
+  if(A.key==="emergency") h+='<div class="callrow"><a class="btn" href="tel:999">Call 999</a>'+(S.cfg.phone?phoneHTML():"")+'</div>';
+  else if(A.level>=2) h+='<div class="callrow">'+phoneHTML()+'<button class="btn ghost" type="button" data-copy>Summary for midwife</button></div>';
+  el.innerHTML=h;
+}
+function renderTimer(now){
+  const b=$("bigBtn");
+  if(S.active){
+    b.classList.add("running"); b.setAttribute("aria-label","Stop contraction");
+    $("bigL").textContent="Contraction ended"; $("bigT").textContent=mss(now-S.active); $("bigH").textContent="Tap when it eases";
+  } else {
+    b.classList.remove("running"); b.setAttribute("aria-label","Start contraction");
+    $("bigL").textContent="Contraction started"; $("bigT").textContent="0:00"; $("bigH").textContent="Tap when it begins";
+  }
+  const L=S.list, last=L[L.length-1];
+  $("sinceLast").textContent= last? mss(now-last.s) : "–";
+  $("lastLen").textContent= last? mss(last.e-last.s) : "–";
+}
+function renderRate(){
+  const c=lastRated && S.list.find(x=>x.id===lastRated);
+  $("rate").hidden=!c || !!S.active;
+  if(!c) return;
+  $("rateChips").innerHTML=[1,2,3].map(i=>'<button class="chip" type="button" data-rate="'+i+'" aria-pressed="'+(c.i===i)+'">'+STR[i]+'</button>').join("");
+}
+function renderTiles(){
+  const reg=A.regular, pillCls= reg==="Regular"?"ok": reg==="Fairly regular"?"warn":"mute";
+  const trend=A.trend==="closer"?"Getting closer":A.trend==="further"?"Spacing out":A.trend==="steady"?"Steady":"";
+  $("tiles").innerHTML=
+    tile("Average length","last hour",A.hourAvgDur!=null?mss(A.hourAvgDur):"–")+
+    tile("Average apart","last hour",A.hourAvgInt!=null?apart(A.hourAvgInt):"–")+
+    tile("Contractions","last hour",A.hourCount)+
+    '<div class="tile"><span class="k">Pattern</span><span class="v" style="font-family:var(--body);font-size:1.05rem;padding-top:4px">'+
+      (reg?'<span class="pill '+pillCls+'">'+reg+'</span>':'<span class="pill mute">Need 3+</span>')+'</span><span class="s">'+(trend||"last 6 contractions")+'</span></div>';
+  function tile(k,s,v){ return '<div class="tile"><span class="k">'+k+'</span><span class="v">'+v+'</span><span class="s">'+s+'</span></div>'; }
+}
+function renderChart(){
+  const rows=A.rows.slice(-12);
+  const card=$("chartCard");
+  if(rows.length<2){ card.innerHTML='<div class="empty"><h3>Your pattern will appear here</h3><p class="small muted" style="margin:0">Time a few contractions to see how far apart they are and how long they last.</p>'+(S.list.length?'':'<button class="btn" type="button" id="demoBtn">Show an example</button>')+'</div>'; return; }
+  const W=320,H=150,P={l:30,r:8,t:12,b:22}, iw=W-P.l-P.r;
+  const T_INT=(+S.cfg.intMin||5), T_DUR=(+S.cfg.durSec||60);
+  const ints=rows.map(r=>r.gap!=null&&r.gap<=GAP? r.gap/MIN : null);
+  const durs=rows.map(r=>r.d/SEC);
+  const half=(H-P.t-P.b-14)/2;
+  const maxI=Math.max(T_INT*1.6, ...ints.filter(x=>x!=null));
+  const maxD=Math.max(T_DUR*1.6, ...durs);
+  const bw=iw/rows.length;
+  let svg='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Chart of the last '+rows.length+' contractions: minutes apart and length in seconds">';
+  // top: minutes apart
+  const y0=P.t, y1=P.t+half;
+  const yI=v=>y1-(v/maxI)*half;
+  svg+='<line x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+y1+'" y2="'+y1+'" stroke="var(--line)"/>';
+  svg+='<line x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+yI(T_INT)+'" y2="'+yI(T_INT)+'" stroke="var(--ok)" stroke-dasharray="4 3"/>';
+  svg+='<text x="'+(P.l-4)+'" y="'+(yI(T_INT)+3)+'" text-anchor="end">'+T_INT+'m</text>';
+  svg+='<text x="'+(P.l-4)+'" y="'+(y0+8)+'" text-anchor="end">'+Math.round(maxI)+'m</text>';
+  ints.forEach((v,i)=>{ if(v==null) return; const x=P.l+i*bw+bw*0.18, w=bw*0.64, y=yI(v);
+    svg+='<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+w.toFixed(1)+'" height="'+(y1-y).toFixed(1)+'" rx="2" fill="'+(v<=T_INT?"var(--accent)":"var(--muted)")+'" opacity="'+(v<=T_INT?1:.45)+'"/>'; });
+  // bottom: length
+  const z0=y1+14, z1=z0+half;
+  const yD=v=>z1-(v/maxD)*half;
+  svg+='<line x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+z1+'" y2="'+z1+'" stroke="var(--line)"/>';
+  svg+='<line x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+yD(T_DUR)+'" y2="'+yD(T_DUR)+'" stroke="var(--ok)" stroke-dasharray="4 3"/>';
+  svg+='<text x="'+(P.l-4)+'" y="'+(yD(T_DUR)+3)+'" text-anchor="end">'+T_DUR+'s</text>';
+  svg+='<text x="'+(P.l-4)+'" y="'+(z0+8)+'" text-anchor="end">'+Math.round(maxD)+'s</text>';
+  durs.forEach((v,i)=>{ const x=P.l+i*bw+bw*0.18, w=bw*0.64, y=yD(v);
+    svg+='<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+w.toFixed(1)+'" height="'+(z1-y).toFixed(1)+'" rx="2" fill="'+(v>=T_DUR?"var(--active)":"var(--muted)")+'" opacity="'+(v>=T_DUR?1:.45)+'"/>'; });
+  svg+='<text x="'+P.l+'" y="'+(H-6)+'">'+clock(rows[0].s)+'</text><text x="'+(W-P.r)+'" y="'+(H-6)+'" text-anchor="end">'+clock(rows[rows.length-1].s)+'</text>';
+  svg+='</svg>';
+  card.innerHTML='<h3>Last '+rows.length+' contractions</h3><div class="legend"><span><i style="background:var(--accent)"></i>Minutes apart (top)</span><span><i style="background:var(--active)"></i>Length (bottom)</span><span><i style="background:none;border-top:2px dashed var(--ok);height:0;border-radius:0"></i>Your call threshold</span></div>'+svg;
+}
+function renderLog(now){
+  const rows=A.rows.slice().reverse();
+  $("logCount").textContent=rows.length? rows.length+" timed" : "";
+  const t=$("logTable");
+  if(!rows.length && !S.active){ t.innerHTML='<tr><td class="int muted" style="text-align:center;padding:24px">No contractions timed yet.</td></tr>'; return; }
+  let h='<thead><tr><th>Start</th><th>Length</th><th>Apart</th><th>Strength</th><th><span class="sr" style="position:absolute;left:-9999px">Delete</span></th></tr></thead><tbody>';
+  if(S.active) h+='<tr><td>'+clock(S.active)+'</td><td style="color:var(--active)">'+mss(now-S.active)+'</td><td>'+(rows[0]?apart(S.active-rows[0].s):"–")+'</td><td class="int"><span class="pill warn">Timing</span></td><td></td></tr>';
+  rows.forEach((r,i)=>{
+    const cls=r.i===3?"warn":r.i?"ok":"mute";
+    h+='<tr><td>'+clock(r.s)+'</td><td>'+mss(r.d)+'</td><td>'+(r.gap!=null&&r.gap<=GAP?apart(r.gap):"–")+'</td>'+
+       '<td class="int"><button class="strength" type="button" data-cycle="'+r.id+'" aria-label="Strength: '+STR[r.i||0]+'. Tap to change"><span class="pill '+cls+'">'+STR[r.i||0]+'</span></button></td>'+
+       '<td><button class="x" type="button" data-del="'+r.id+'" aria-label="Delete contraction at '+clock(r.s)+'">×</button></td></tr>';
+    if(r.gap!=null && r.gap>GAP) h+='<tr class="gap"><td colspan="5">Break of '+apart(r.gap)+'</td></tr>';
+  });
+  t.innerHTML=h+'</tbody>';
+}
+const SYMS=[
+  {k:"push",sev:"e",t:"Strong urge to push",d:"You feel the baby is coming now."},
+  {k:"cord",sev:"e",t:"Cord is showing",d:"The umbilical cord has come down before the baby."},
+  {k:"movement",sev:"u",t:"Baby is moving less than usual",d:"Or the pattern of movements has changed."},
+  {k:"fever",sev:"u",t:"Temperature 37.5°C or more",d:"Or you feel hot, shivery or feverish."},
+  {k:"pet",sev:"u",t:"Headache, vision changes or swelling",d:"Bad headache, blurred or flashing vision, pain below the ribs, sudden swelling of face, hands or feet."},
+  {k:"pain",sev:"u",t:"Pain that doesn't ease between contractions",d:"Constant, severe pain or a hard, tender bump."},
+  {k:"unwell",sev:"u",t:"Feeling unwell",d:"Being sick a lot, dizzy, faint, or something just feels wrong."}
+];
+function renderCheck(){
+  const b=S.sym.bleeding;
+  let h='<div class="card" style="display:grid;gap:10px"><div><b>Bleeding</b><small class="muted" style="display:block">A streaky, mucusy "show" is normal and doesn\'t count.</small></div><div class="seg" role="group" aria-label="Bleeding">'+
+    [["","None"],["light","Some blood"],["heavy","Heavy"]].map(([v,l])=>'<button type="button" data-bleed="'+v+'" aria-pressed="'+(b===v)+'">'+l+'</button>').join("")+'</div></div>';
+  h+=SYMS.map(s=>'<button type="button" class="toggle'+(s.sev==="e"?" sos":"")+'" data-sym="'+s.k+'" aria-pressed="'+!!S.sym[s.k]+'"><span><span class="sevtag '+s.sev+'">'+(s.sev==="e"?"Call 999":"Call urgently")+'</span><b>'+s.t+'</b><small>'+s.d+'</small></span><span class="switch" aria-hidden="true"></span></button>').join("");
+  $("checkList").innerHTML=h;
+  const w=S.sym.waters;
+  const cols=[["clear","Clear"],["pink","Pinkish"],["straw","Straw"],["green","Green"],["brown","Brown"],["blood","Bloodstained"],["smell","Smelly"],["unsure","Not sure"]];
+  let wh='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><b>Waters</b><small class="muted" style="display:block">'+(w?"Broke at "+clock(w.t)+", "+apart(Date.now()-w.t)+" ago":"Not broken yet")+'</small></div>'+
+    (w?'<button class="btn ghost" type="button" id="wUndo">Clear</button>':'<button class="btn primary" type="button" id="wSet">They\'ve broken</button>')+'</div>';
+  if(w){
+    wh+='<div class="field"><label for="wTime">Time they broke</label><input id="wTime" type="time" value="'+new Date(w.t).toTimeString().slice(0,5)+'"></div>';
+    wh+='<div><small class="muted">What colour are they?</small><div class="chips" style="margin-top:6px">'+cols.map(([v,l])=>'<button class="chip" type="button" data-wcol="'+v+'" aria-pressed="'+(w.colour===v)+'">'+l+'</button>').join("")+'</div></div>';
+    wh+='<p class="small muted" style="margin:0">Use a pad, not a tampon. Most people go into labour within 24 hours; if not, you\'ll be offered induction.</p>';
+  }
+  $("watersCard").innerHTML=wh;
+}
+function renderSetup(){
+  const c=S.cfg;
+  $("setupForm").innerHTML=
+   '<h2>Setup</h2>'+
+   '<div class="field"><label for="cUnit">Maternity unit</label><input id="cUnit" type="text" autocomplete="off" placeholder="e.g. Delivery Suite, Pembury" value="'+esc(c.unit)+'"></div>'+
+   '<div class="field"><label for="cPhone">Triage phone number</label><input id="cPhone" type="tel" inputmode="tel" placeholder="It\'s in your maternity notes" value="'+esc(c.phone)+'"><span class="hint">Shown as a call button when it\'s time to ring.</span></div>'+
+   '<div class="row2"><div class="field"><label for="cWeeks">Weeks pregnant</label><input id="cWeeks" type="number" inputmode="decimal" min="20" max="44" step="1" placeholder="e.g. 39" value="'+esc(c.weeks)+'"></div>'+
+   '<div class="field"><label for="cTravel">Journey to unit (min)</label><input id="cTravel" type="number" inputmode="numeric" min="0" max="240" value="'+esc(c.travel)+'"></div></div>'+
+   '<div class="field"><label>Is this your first baby?</label><div class="seg" role="group" aria-label="First baby"><button type="button" data-par="first" aria-pressed="'+(c.parity==="first")+'">First baby</button><button type="button" data-par="second" aria-pressed="'+(c.parity==="second")+'">Had one before</button></div><span class="hint">With a second baby, or a journey of 30 minutes or more, the app suggests calling a bit earlier.</span></div>'+
+   '<div class="row2"><div class="field"><label for="cInt">Call when this often</label><select id="cInt">'+[3,4,5,6,7,8,10].map(v=>'<option value="'+v+'"'+(+c.intMin===v?" selected":"")+'>Every '+v+' min</option>').join("")+'</select></div>'+
+   '<div class="field"><label for="cDur">…and lasting</label><select id="cDur">'+[45,50,60,75,90].map(v=>'<option value="'+v+'"'+(+c.durSec===v?" selected":"")+'>'+v+' seconds</option>').join("")+'</select></div></div>'+
+   '<span class="hint" style="font-size:.78rem;color:var(--muted)">NHS default is every 5 minutes, lasting 60 seconds. Change it if your midwife gave you different numbers.</span>';
+}
+function renderSync(){
+  const t={local:"Saved on this device",connecting:"Connecting…",synced:"Synced to your account",offline:"Offline, saved on this device",off:"Saved on this device"}[syncState]||"Saved on this device";
+  $("sync").innerHTML='<span class="dot'+(syncState==="synced"?" on":"")+'"></span><span>'+t+'</span>';
+  $("dataNote").textContent= syncState==="synced"
+    ? "Your log is saved privately to your Claude account, so it's still here if you reload or open this page on another device signed in as you. Nobody else who opens this page can see it."
+    : "Your log is saved in this browser. It stays here if you reload, but not on other devices.";
+}
+function renderDemo(){
+  $("demoBar").innerHTML= S.demo? '<div class="demo"><span><b>Example data.</b> Tapping the button clears it and starts for real.</span><button class="btn" type="button" id="demoClear">Clear</button></div>' : "";
+}
+const TABS=[["timer","Timer",'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>'],["log","Log",'<path d="M5 6h14M5 12h14M5 18h9"/>'],["check","Symptoms",'<path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/>'],["advice","Guide",'<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h7"/>'],["setup","Setup",'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>']];
+let tab="timer";
+function renderTabs(){
+  const symOn=SYMS.some(s=>S.sym[s.k])||S.sym.bleeding||S.sym.waters;
+  $("tabs").innerHTML=TABS.map(([k,l,p])=>'<button type="button" data-tab="'+k+'"'+(tab===k?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+p+'</svg>'+l+(k==="check"&&symOn?'<span class="badge" aria-label="symptoms flagged"></span>':'')+'</button>').join("");
+  TABS.forEach(([k])=>$("v-"+k).classList.toggle("on",k===tab));
+}
+function renderAll(){
+  const now=Date.now(); A=analyse(S,now);
+  renderDemo(); renderStatus(); renderTimer(now); renderRate(); renderTiles(); renderChart(); renderLog(now); renderCheck(); renderTabs();
+  if(document.activeElement==null || !$("setupForm").contains(document.activeElement)) renderSetup();
+}
+let lastKey="";
+function tick(){
+  const now=Date.now(); renderTimer(now);
+  const a=analyse(S,now);
+  const k=a.key+"|"+a.title+"|"+a.body+"|"+a.reasons.join();
+  if(k!==lastKey){ lastKey=k; A=a; renderStatus(); renderTiles(); }
+  if(S.active && tab==="log") renderLog(now);
+}
+
+/* ---------- Actions ---------- */
+let wake=null;
+async function keepAwake(on){
+  try{
+    if(on && !wake && navigator.wakeLock){ wake=await navigator.wakeLock.request("screen"); wake.addEventListener("release",()=>{wake=null}); }
+    if(!on && wake){ await wake.release(); wake=null; }
+  }catch(e){ wake=null; }
+}
+function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function toggleBig(){
+  const now=Date.now();
+  if(S.demo){ S=Object.assign(blank(),{cfg:S.cfg}); toast("Example cleared. Timing for real now."); }
+  if(!S.active){ S.active=now; lastRated=null; commit(); keepAwake(true); try{navigator.vibrate&&navigator.vibrate(30)}catch(e){} }
+  else{
+    const c={id:uid(),s:S.active,e:now,i:0}; S.list.push(c); S.active=null; lastRated=c.id; commit();
+    try{navigator.vibrate&&navigator.vibrate([20,40,20])}catch(e){}
+    if(c.e-c.s<5*SEC) toast("That was under 5 seconds.",()=>{ S.list=S.list.filter(x=>x.id!==c.id); lastRated=null; commit(); });
+  }
+}
+let toastT=null, toastUndo=null;
+function toast(msg,undo){
+  $("toastMsg").textContent=msg; toastUndo=undo||null; $("toastBtn").hidden=!undo;
+  $("toast").classList.add("on"); clearTimeout(toastT); toastT=setTimeout(()=>$("toast").classList.remove("on"),undo?6000:3000);
+}
+$("toastBtn").addEventListener("click",()=>{ if(toastUndo) toastUndo(); toastUndo=null; $("toast").classList.remove("on"); });
+
+function openModal(html){ $("sheet").innerHTML=html; $("modal").classList.add("on"); const f=$("sheet").querySelector("button,textarea"); if(f) f.focus(); }
+function closeModal(){ $("modal").classList.remove("on"); }
+$("modal").addEventListener("click",e=>{ if(e.target===$("modal")) closeModal(); });
+document.addEventListener("keydown",e=>{ if(e.key==="Escape") closeModal(); });
+function confirmBox(title,text,okLabel,fn){
+  openModal('<h2 id="modalTitle">'+esc(title)+'</h2><p class="muted" style="margin:0">'+esc(text)+'</p><div class="acts"><button class="btn" type="button" data-m="no">Cancel</button><button class="btn danger" type="button" data-m="yes">'+esc(okLabel)+'</button></div>');
+  $("sheet").querySelector('[data-m="yes"]').onclick=()=>{ closeModal(); fn(); };
+  $("sheet").querySelector('[data-m="no"]').onclick=closeModal;
+}
+
+function summary(){
+  const now=Date.now(), a=analyse(S,now), c=S.cfg, s=S.sym;
+  const lines=["Contraction summary, "+new Date(now).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})];
+  if(c.weeks) lines.push("Weeks pregnant: "+c.weeks);
+  lines.push(c.parity==="second"?"Had a baby before":"First baby");
+  if(c.travel!=="" && c.travel!=null) lines.push("Journey to unit: about "+c.travel+" min");
+  lines.push("");
+  lines.push("Last hour: "+a.hourCount+" contractions"+(a.hourAvgInt!=null?", on average "+apart(a.hourAvgInt)+" apart":"")+(a.hourAvgDur!=null?", lasting "+secs(a.hourAvgDur):"")+(a.regular?", "+a.regular.toLowerCase():""));
+  if(a.trend) lines.push("Trend: "+(a.trend==="closer"?"getting closer together":a.trend==="further"?"spacing out":"steady"));
+  const rec=a.rows.slice(-6);
+  if(rec.length){ lines.push("Most recent:"); rec.forEach(r=>lines.push("  "+clock(r.s)+"  lasted "+mss(r.d)+(r.gap!=null&&r.gap<=GAP?", "+apart(r.gap)+" after the one before":"")+(r.i?", "+STR[r.i].toLowerCase():""))); }
+  if(a.rows.length) lines.push("Timing since: "+clock(a.rows[0].s));
+  lines.push("");
+  lines.push("Waters: "+(s.waters?"broke at "+clock(s.waters.t)+(s.waters.colour?", "+({clear:"clear",pink:"pinkish",straw:"straw-coloured",green:"green",brown:"brown",blood:"bloodstained",smell:"smelly",unsure:"colour not sure"})[s.waters.colour]:", colour not noted"):"not broken"));
+  lines.push("Bleeding: "+(s.bleeding==="heavy"?"heavy":s.bleeding==="light"?"yes, some":"none"));
+  lines.push("Baby's movements: "+(s.movement?"less than usual":"normal"));
+  const other=SYMS.filter(x=>!["movement"].includes(x.k)&&s[x.k]).map(x=>x.t.toLowerCase());
+  if(other.length) lines.push("Also: "+other.join("; "));
+  return lines.join("\n");
+}
+async function copySummary(){
+  const text=summary();
+  try{ await navigator.clipboard.writeText(text); toast("Summary copied. Paste it or read it out."); }
+  catch(e){
+    openModal('<h2 id="modalTitle">Summary for your midwife</h2><p class="small muted" style="margin:0">Select and copy this, or read it out on the phone.</p><textarea readonly id="sumText">'+esc(text)+'</textarea><div class="acts"><button class="btn primary" type="button" data-m="ok">Done</button></div>');
+    $("sheet").querySelector('[data-m="ok"]').onclick=closeModal; const ta=$("sumText"); ta.focus(); ta.select();
+  }
+}
+function newSession(){
+  confirmBox("Start a new session?","This clears the contraction log and symptoms. Your setup stays.","Clear log",()=>{
+    const keep=S.cfg; S=blank(); S.cfg=keep; lastRated=null; commit(); keepAwake(false); toast("New session started.");
+  });
+}
+function loadDemo(){
+  const now=Date.now(); const L=[];
+  const gaps=[11,9.5,10,8,8.5,7,6.5,6,5.5,5,4.75].map(m=>m*MIN);
+  let t=now-gaps.slice(0,-1).reduce((x,y)=>x+y,0)-2*MIN;
+  const ds=[38,42,40,48,50,52,55,58,60,62,65,63];
+  for(let i=0;i<gaps.length;i++){ L.push({id:uid(),s:Math.round(t),e:Math.round(t+ds[i]*SEC),i:i<4?1:i<9?2:3}); t+=gaps[i]; }
+  const keep=S.cfg; S=blank(); S.cfg=keep; S.list=L; S.demo=true; lastRated=null;
+  S.updatedAt=Date.now(); saveLocal(); renderAll(); // demo is not synced to the account
+}
+
+document.addEventListener("click",e=>{
+  const t=e.target.closest("button,a"); if(!t) return;
+  if(t.id==="bigBtn") return toggleBig();
+  if(t.dataset.tab){ tab=t.dataset.tab; renderTabs(); window.scrollTo(0,0); if(tab==="log") renderLog(Date.now()); return; }
+  if(t.dataset.go){ tab=t.dataset.go; renderTabs(); window.scrollTo(0,0); return; }
+  if(t.hasAttribute("data-copy")||t.id==="qCopy"||t.id==="lCopy") return copySummary();
+  if(t.id==="qWaters"){ tab="check"; renderTabs(); window.scrollTo(0,0); if(!S.sym.waters){ S.sym.waters={t:Date.now(),colour:""}; commit(); } return; }
+  if(t.id==="lNew"||t.id==="sNew") return newSession();
+  if(t.id==="sWipe") return confirmBox("Delete everything?","This removes the log, symptoms and your setup, on this device and from your account.","Delete",()=>{ S=blank(); lastRated=null; commit(); toast("Everything deleted."); });
+  if(t.id==="demoBtn") return loadDemo();
+  if(t.id==="demoClear"){ const keep=S.cfg; S=blank(); S.cfg=keep; saveLocal(); renderAll(); return; }
+  if(t.dataset.rate){ const c=S.list.find(x=>x.id===lastRated); if(c){ c.i=+t.dataset.rate; commit(); } return; }
+  if(t.dataset.cycle){ const c=S.list.find(x=>x.id===t.dataset.cycle); if(c){ c.i=((c.i||0)+1)%4; commit(); } return; }
+  if(t.dataset.del){ const id=t.dataset.del, idx=S.list.findIndex(x=>x.id===id); if(idx<0) return; const [c]=S.list.splice(idx,1); commit();
+    toast("Deleted the "+clock(c.s)+" contraction.",()=>{ S.list.push(c); S.list.sort((a,b)=>a.s-b.s); commit(); }); return; }
+  if(t.dataset.sym){ const k=t.dataset.sym; S.sym[k]=!S.sym[k]; commit(); if(S.sym[k]&&A.level>=4) toast(A.level===5?"Call 999 now.":"Call your maternity unit now."); return; }
+  if(t.dataset.bleed!=null){ S.sym.bleeding=t.dataset.bleed; commit(); return; }
+  if(t.id==="wSet"){ S.sym.waters={t:Date.now(),colour:""}; commit(); return; }
+  if(t.id==="wUndo"){ S.sym.waters=null; commit(); return; }
+  if(t.dataset.wcol){ S.sym.waters.colour=t.dataset.wcol; commit(); return; }
+  if(t.dataset.par){ S.cfg.parity=t.dataset.par; commit(); renderSetup(); return; }
+});
+document.addEventListener("change",e=>{
+  const t=e.target;
+  const map={cUnit:"unit",cPhone:"phone",cWeeks:"weeks",cTravel:"travel",cInt:"intMin",cDur:"durSec"};
+  if(map[t.id]){ let v=t.value.trim(); if(["intMin","durSec","travel"].includes(map[t.id])) v=v===""?"":+v; S.cfg[map[t.id]]=v; commit(); return; }
+  if(t.id==="wTime" && S.sym.waters && t.value){ const [h,m]=t.value.split(":").map(Number); const d=new Date(); d.setHours(h,m,0,0); if(d.getTime()>Date.now()+MIN) d.setDate(d.getDate()-1); S.sym.waters.t=d.getTime(); commit(); }
+});
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"){ if(S.active) keepAwake(true); renderAll(); } });
+
+/* ---------- Account sync (private per-person document) ---------- */
+let syncState="local", ref=null, writing=false, dirty=false, wT=null, retried=false;
+function queueWrite(){ if(!ref||S.demo) return; dirty=true; clearTimeout(wT); wT=setTimeout(flush,700); }
+async function flush(){
+  if(writing||!dirty||!ref) return; writing=true; dirty=false;
+  try{ await ref.set(JSON.parse(JSON.stringify(S))); syncState="synced"; retried=false; }
+  catch(e){
+    const code=e&&e.code;
+    if(code==="unavailable" && !retried){ retried=true; dirty=true; writing=false; setTimeout(flush,1200+Math.random()*1500); return; }
+    if(code==="unavailable"){ syncState="offline"; dirty=true; }
+    else { ref=null; syncState="off"; }
+  }
+  writing=false; renderSync(); if(dirty&&ref) setTimeout(flush,400);
+}
+async function initSync(){
+  try{
+    if(!window.claude||typeof window.claude.use!=="function") return;
+    const [db,user]=await Promise.all([window.claude.use("db"),window.claude.use("user")]);
+    if(!db||!user) return;
+    const id=await user.id(); if(!id) return;
+    ref=db.doc("data/users/"+id+"/timer");
+  }catch(e){ ref=null; return; }
+  syncState="connecting"; renderSync();
+  const to=setTimeout(()=>{ if(syncState==="connecting"){ syncState="offline"; renderSync(); } },10000);
+  ref.onSnapshot(snap=>{
+    if(!snap.metadata.fromCache){ clearTimeout(to); if(syncState==="connecting"||syncState==="offline") syncState="synced"; }
+    if(snap.metadata.hasPendingWrites){ renderSync(); return; }
+    if(snap.exists){
+      const r=snap.data()||{};
+      if((r.updatedAt||0)>(S.updatedAt||0) && !S.demo){ S=normalise(JSON.parse(JSON.stringify(r))); saveLocal(); renderAll(); if(S.active) keepAwake(true); }
+      else if((r.updatedAt||0)<(S.updatedAt||0) && !S.demo){ queueWrite(); }
+    } else if(S.updatedAt && !S.demo){ queueWrite(); }
+    renderSync();
+  }, err=>{ clearTimeout(to); syncState="off"; ref=null; renderSync(); });
+}
+
+renderAll(); renderSync(); renderSetup();
+setInterval(tick,500);
+initSync();
+})();
+</script>
+</body>
+</html>
