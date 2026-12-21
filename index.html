@@ -223,6 +223,7 @@ nav.tabs .badge{position:absolute;top:4px;right:calc(50% - 18px);width:9px;heigh
     <div class="quick">
       <button class="btn" type="button" id="qWaters">My waters broke</button>
       <button class="btn" type="button" id="qCopy">Summary for midwife</button>
+      <button class="btn" type="button" id="qAdd" style="grid-column:1/-1;justify-content:center">+ Add a missed contraction</button>
     </div>
   </section>
 
@@ -236,6 +237,7 @@ nav.tabs .badge{position:absolute;top:4px;right:calc(50% - 18px);width:9px;heigh
       <div style="overflow-x:auto"><table id="logTable"></table></div>
     </div>
     <div class="quick">
+      <button class="btn primary" type="button" id="lAdd" style="grid-column:1/-1;justify-content:center">+ Add a contraction manually</button>
       <button class="btn" type="button" id="lCopy">Summary for midwife</button>
       <button class="btn" type="button" id="lNew">Start a new session</button>
     </div>
@@ -543,10 +545,13 @@ function renderRate(){
   if(!c) return;
   $("rateChips").innerHTML=[1,2,3].map(i=>'<button class="chip" type="button" data-rate="'+i+'" aria-pressed="'+(c.i===i)+'">'+STR[i]+'</button>').join("");
 }
+function in10(now){ const st=S.list.map(c=>c.s).concat(S.active?[S.active]:[]); return [st.filter(s=>s>now-10*MIN&&s<=now).length, st.filter(s=>s>now-20*MIN&&s<=now-10*MIN).length]; }
+function ten10(){ const [a,b]=in10(Date.now()); const ok=a>=3;
+  return '<div class="tile" style="grid-column:1/-1"><span class="k">Contractions in the last 10 minutes</span><span class="v">'+a+' <span style="font-size:.95rem;color:var(--muted);font-family:var(--body)">of 3</span></span><span class="s"><span class="pill '+(ok?'ok':'mute')+'">'+(ok?'3 in 10 reached':'Hospital looks for 3 in 10')+'</span>&nbsp; Previous 10 minutes: '+b+'</span></div>'; }
 function renderTiles(){
   const reg=A.regular, pillCls= reg==="Regular"?"ok": reg==="Fairly regular"?"warn":"mute";
   const trend=A.trend==="closer"?"Getting closer":A.trend==="further"?"Spacing out":A.trend==="steady"?"Steady":"";
-  $("tiles").innerHTML=
+  $("tiles").innerHTML=ten10()+
     tile("Average length","last hour",A.hourAvgDur!=null?mss(A.hourAvgDur):"–")+
     tile("Average apart","last hour",A.hourAvgInt!=null?apart(A.hourAvgInt):"–")+
     tile("Contractions","last hour",A.hourCount)+
@@ -598,7 +603,7 @@ function renderLog(now){
   if(S.active) h+='<tr><td>'+clock(S.active)+'</td><td style="color:var(--active)">'+mss(now-S.active)+'</td><td>'+(rows[0]?apart(S.active-rows[0].s):"–")+'</td><td class="int"><span class="pill warn">Timing</span></td><td></td></tr>';
   rows.forEach((r,i)=>{
     const cls=r.i===3?"warn":r.i?"ok":"mute";
-    h+='<tr><td>'+clock(r.s)+'</td><td>'+mss(r.d)+'</td><td>'+(r.gap!=null&&r.gap<=GAP?apart(r.gap):"–")+'</td>'+
+    h+='<tr><td>'+clock(r.s)+(r.m?'<span class="muted" style="font-size:.7rem;font-family:var(--body)"> added</span>':'')+'</td><td>'+mss(r.d)+'</td><td>'+(r.gap!=null&&r.gap<=GAP?apart(r.gap):"–")+'</td>'+
        '<td class="int"><button class="strength" type="button" data-cycle="'+r.id+'" aria-label="Strength: '+STR[r.i||0]+'. Tap to change"><span class="pill '+cls+'">'+STR[r.i||0]+'</span></button></td>'+
        '<td><button class="x" type="button" data-del="'+r.id+'" aria-label="Delete contraction at '+clock(r.s)+'">×</button></td></tr>';
     if(r.gap!=null && r.gap>GAP) h+='<tr class="gap"><td colspan="5">Break of '+apart(r.gap)+'</td></tr>';
@@ -670,7 +675,7 @@ let lastKey="";
 function tick(){
   const now=Date.now(); renderTimer(now);
   const a=analyse(S,now);
-  const k=a.key+"|"+a.title+"|"+a.body+"|"+a.reasons.join();
+  const k=a.key+"|"+a.title+"|"+a.body+"|"+a.reasons.join()+"|"+in10(now).join();
   if(k!==lastKey){ lastKey=k; A=a; renderStatus(); renderTiles(); }
   if(S.active && tab==="log") renderLog(now);
 }
@@ -719,6 +724,7 @@ function summary(){
   if(c.travel!=="" && c.travel!=null) lines.push("Journey to unit: about "+c.travel+" min");
   lines.push("");
   lines.push("Last hour: "+a.hourCount+" contractions"+(a.hourAvgInt!=null?", on average "+apart(a.hourAvgInt)+" apart":"")+(a.hourAvgDur!=null?", lasting "+secs(a.hourAvgDur):"")+(a.regular?", "+a.regular.toLowerCase():""));
+  { const t10=in10(now); lines.push("Last 10 minutes: "+t10[0]+" contractions (the 10 minutes before: "+t10[1]+")"); }
   if(a.trend) lines.push("Trend: "+(a.trend==="closer"?"getting closer together":a.trend==="further"?"spacing out":"steady"));
   const rec=a.rows.slice(-6);
   if(rec.length){ lines.push("Most recent:"); rec.forEach(r=>lines.push("  "+clock(r.s)+"  lasted "+mss(r.d)+(r.gap!=null&&r.gap<=GAP?", "+apart(r.gap)+" after the one before":"")+(r.i?", "+STR[r.i].toLowerCase():""))); }
@@ -744,6 +750,35 @@ function newSession(){
     const keep=S.cfg; S=blank(); S.cfg=keep; lastRated=null; commit(); keepAwake(false); toast("New session started.");
   });
 }
+function addManual(){
+  const def=new Date(Date.now()-2*MIN);
+  const hh=String(def.getHours()).padStart(2,"0")+":"+String(def.getMinutes()).padStart(2,"0");
+  openModal('<h2 id="modalTitle">Add a contraction</h2><p class="small muted" style="margin:0">For one you missed on the phone. Your best guess is fine.</p>'+
+   '<div class="field"><label for="mStart">Time it started</label><input id="mStart" type="time" step="60" value="'+hh+'"></div>'+
+   '<div class="row2"><div class="field"><label for="mMin">Lasted (minutes)</label><input id="mMin" type="number" inputmode="numeric" min="0" max="9" value="1"></div><div class="field"><label for="mSec">and seconds</label><input id="mSec" type="number" inputmode="numeric" min="0" max="59" value="0"></div></div>'+
+   '<div class="field"><label>Strength</label><div class="chips" style="justify-content:flex-start" id="mStr">'+[0,1,2,3].map(i=>'<button class="chip" type="button" data-ms="'+i+'" aria-pressed="'+(i===0)+'">'+(i?STR[i]:"Skip")+'</button>').join("")+'</div></div>'+
+   '<p class="small" id="mErr" style="margin:0;color:var(--crit)" hidden></p>'+
+   '<div class="acts"><button class="btn" type="button" data-m="no">Cancel</button><button class="btn primary" type="button" data-m="yes">Add to log</button></div>');
+  let str=0;
+  $("mStr").onclick=e=>{ const b=e.target.closest("[data-ms]"); if(!b) return; str=+b.dataset.ms; $("mStr").querySelectorAll("[data-ms]").forEach(x=>x.setAttribute("aria-pressed",String(x===b))); };
+  $("sheet").querySelector('[data-m="no"]').onclick=closeModal;
+  $("sheet").querySelector('[data-m="yes"]').onclick=()=>{
+    const err=m=>{ $("mErr").textContent=m; $("mErr").hidden=false; };
+    const v=$("mStart").value; if(!v) return err("Enter the time it started.");
+    const [h,mi]=v.split(":").map(Number); const d=new Date(); d.setHours(h,mi,0,0);
+    if(d.getTime()>Date.now()+MIN) d.setDate(d.getDate()-1);
+    const dur=((+$("mMin").value||0)*60+(+$("mSec").value||0))*SEC;
+    if(dur<5*SEC) return err("Enter how long it lasted.");
+    if(dur>10*MIN) return err("That is over 10 minutes. Check the length.");
+    const s=d.getTime(), e=s+dur;
+    if(e>Date.now()+MIN) return err("That would end in the future. Check the start time.");
+    if(S.active && e>S.active) return err("That overlaps the contraction being timed now.");
+    const clash=S.list.find(c=>s<c.e && e>c.s); if(clash) return err("That overlaps the "+clock(clash.s)+" contraction already in the log.");
+    if(S.demo){ const keep=S.cfg; S=blank(); S.cfg=keep; }
+    const c={id:uid(),s:s,e:e,i:str,m:1}; S.list.push(c); S.list.sort((a,b)=>a.s-b.s); closeModal(); commit();
+    toast("Added "+clock(s)+", lasting "+mss(dur)+".",()=>{ S.list=S.list.filter(x=>x.id!==c.id); commit(); });
+  };
+}
 function loadDemo(){
   const now=Date.now(); const L=[];
   const gaps=[11,9.5,10,8,8.5,7,6.5,6,5.5,5,4.75].map(m=>m*MIN);
@@ -761,6 +796,7 @@ document.addEventListener("click",e=>{
   if(t.dataset.go){ tab=t.dataset.go; renderTabs(); window.scrollTo(0,0); return; }
   if(t.hasAttribute("data-copy")||t.id==="qCopy"||t.id==="lCopy") return copySummary();
   if(t.id==="qWaters"){ tab="check"; renderTabs(); window.scrollTo(0,0); if(!S.sym.waters){ S.sym.waters={t:Date.now(),colour:""}; commit(); } return; }
+  if(t.id==="lAdd"||t.id==="qAdd") return addManual();
   if(t.id==="lNew"||t.id==="sNew") return newSession();
   if(t.id==="sWipe") return confirmBox("Delete everything?","This removes the log, symptoms and your setup, on this device and from your account.","Delete",()=>{ S=blank(); lastRated=null; commit(); toast("Everything deleted."); });
   if(t.id==="demoBtn") return loadDemo();
